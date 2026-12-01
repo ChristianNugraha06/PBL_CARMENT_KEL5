@@ -4,7 +4,7 @@ require __DIR__ . '/../includes/header.php';
 wajib_login(['staff']);
 
 // tampilkan juga reservasi Perlu Perbaikan & Menunggu Refund + sisa waktu 
-$rows = $pdo->query("SELECT r.*, b.nama AS barang, u.nama AS pelanggan, EXTRACT(EPOCH FROM (r.batas_bayar - NOW()))::int AS sisa FROM reservasi r JOIN barang b ON b.id=r.barang_id JOIN users u ON u.id=r.user_id WHERE r.status IN ('Menunggu','Perlu Perbaikan','Menunggu Refund','Dikonfirmasi','Dipinjam') ORDER BY r.tgl_mulai")->fetchAll();
+$rows = $pdo->query("SELECT * FROM v_reservasi_aktif ORDER BY tgl_mulai")->fetchAll();
 
 // popup konfirmasi serahkan barang 
 function aksi_btn($id, $aksi, $label, $cls = '')
