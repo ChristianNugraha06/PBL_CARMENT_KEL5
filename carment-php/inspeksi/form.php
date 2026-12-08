@@ -9,13 +9,16 @@ if (!$r) {
     redirect('reservasi/list.php');
 }
 $telat = max(0, hari($r['tgl_selesai'], date('Y-m-d')));
+$d = $pdo->prepare('SELECT fn_hitung_denda(?)');
+$d->execute([$r['id']]);
+$denda = (int)$d->fetchColumn();
 ?>
 <h1>Inspeksi pengembalian: <?= e($r['nama']) ?></h1>
 <?php /* popup konfirmasi simpan inspeksi  */ ?>
 <form method="post" action="proses.php" class="card narrow" style="max-width:560px" data-popup="Simpan hasil inspeksi? Reservasi akan diselesaikan dan tidak dapat diubah lagi.">
     <?= csrf_field() ?>
     <input type="hidden" name="id" value="<?= $r['id'] ?>">
-    <p>Pelanggan: <?= e($r['pelanggan']) ?>. <?= $telat ? '<span class="err">Terlambat ' . $telat . ' hari, denda ' . rp($telat * $r['harga'] * DENDA_PERSEN) . '.</span>' : 'Dikembalikan tepat waktu.' ?></p>
+    <p>Pelanggan: <?= e($r['pelanggan']) ?>. <?= $telat ? '<span class="err">Terlambat ' . $telat . ' hari, denda ' . rp($denda) . '.</span>' : 'Dikembalikan tepat waktu.' ?></p>
     <?php foreach (['Body & layar', 'Lensa / optik', 'Baterai & charger', 'Aksesori lengkap (strap, tutup, tas)'] as $i => $c): ?>
         <label class="cek"><input type="checkbox" name="cek[]" value="<?= $i ?>"> <?= e($c) ?> baik/lengkap</label>
     <?php endforeach; ?>

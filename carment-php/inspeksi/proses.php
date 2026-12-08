@@ -20,7 +20,9 @@ if (!$r) {
     $pdo->rollBack();
     redirect('reservasi/list.php');
 }
-$denda = (int)round(max(0, hari($r['tgl_selesai'], date('Y-m-d'))) * $r['harga'] * DENDA_PERSEN);
+$d = $pdo->prepare('SELECT fn_hitung_denda(?)');
+$d->execute([$id]);
+$denda = (int)$d->fetchColumn();
 $pdo->prepare("UPDATE reservasi SET status='Selesai', denda=? WHERE id=?")->execute([$denda, $id]);
 $pdo->prepare('INSERT INTO inspeksi(reservasi_id,kondisi,catatan,tgl) VALUES(?,?,?,CURRENT_DATE)')->execute([$id, $kondisi, $cat]);
 $pdo->prepare("UPDATE barang SET status=?, kondisi=CASE WHEN ?::text<>'' THEN ?::text ELSE kondisi END WHERE id=?")->execute([$kondisi === 'Rusak' ? 'Maintenance' : 'Available', $cat, $cat, $r['barang_id']]);
