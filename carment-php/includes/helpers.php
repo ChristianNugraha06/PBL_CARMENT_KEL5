@@ -3,7 +3,7 @@
 if (is_file(__DIR__ . '/config.local.php')) {
     require __DIR__ . '/config.local.php';
 }
-const DENDA_PERSEN = 0.5; // denda/hari = 50% harga sewa (konfirmasi ke Owner)
+const DENDA_PERSEN = 0.5; // denda/hari = 50% harga sewa (konfirmasi ke Owner) tidak dipakai lagi; sumber rumus ada di fn_hitung_denda (default p_persen)
 function e($s)
 {
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
@@ -66,47 +66,61 @@ function sedang_disewa($id)
     $s->execute([$id]);
     return (bool)$s->fetchColumn();
 }
+// foto produk disimpan di Cloudinary; kolom foto_nama berisi public_id, mis. carment/1a2b3c
+defined('CLOUD_NAME') || define('CLOUD_NAME', getenv('CLOUD_NAME') ?: '');
+defined('CLOUD_KEY') || define('CLOUD_KEY', getenv('CLOUD_KEY') ?: '');
+defined('CLOUD_SECRET') || define('CLOUD_SECRET', getenv('CLOUD_SECRET') ?: '');
+
+function foto_url_cloud($n, $lebar)
+{ // f_auto = format teringan, q_auto = kompres otomatis, c_limit = tidak diperbesar
+    return $n ? 'https://res.cloudinary.com/' . CLOUD_NAME . "/image/upload/f_auto,q_auto,c_limit,w_$lebar/" . $n : '';
+}
 function foto_thumb($n)
 {
-    return $n ? BASE_URL . 'gambar/thumb/' . rawurlencode($n) : '';
+    return foto_url_cloud($n, 320);
 }
 function foto_asli($n)
 {
-    return $n ? BASE_URL . 'gambar/asli/' . rawurlencode($n) : '';
+    return foto_url_cloud($n, 1200);
+}
+function cloud_kirim($aksi, $params, $file = null)
+{ // $aksi: upload | destroy. Return array respons, atau null jika gagal
+    $params['timestamp'] = time();
+    ksort($params);
+    $teks = [];
+    foreach ($params as $k => $v) {
+        $teks[] = "$k=$v";
+    }
+    $params['signature'] = sha1(implode('&', $teks) . CLOUD_SECRET);
+    $params['api_key'] = CLOUD_KEY;
+    if ($file) {
+        $params['file'] = new CURLFile($file);
+    }
+    $c = curl_init('https://api.cloudinary.com/v1_1/' . CLOUD_NAME . "/image/$aksi");
+    curl_setopt_array($c, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $params, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30]);
+    $res = curl_exec($c);
+    $kode = curl_getinfo($c, CURLINFO_HTTP_CODE);
+    return $res !== false && $kode === 200 ? json_decode($res, true) : null;
 }
 function simpan_foto($f)
-{ // return [nama_file|null, pesan_error|null]; asli -> gambar/asli, thumbnail 320px -> gambar/thumb
+{ // return [public_id|null, pesan_error|null]
     if (!$f || $f['error'] === UPLOAD_ERR_NO_FILE) {
         return [null, null];
     }
     $info = $f['error'] === UPLOAD_ERR_OK ? @getimagesize($f['tmp_name']) : false;
-    $tipe = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_WEBP => 'webp'];
-    if (!$info || !isset($tipe[$info[2]]) || $f['size'] > 3 * 1024 * 1024) {
+    if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true) || $f['size'] > 3 * 1024 * 1024) {
         return [null, 'Foto harus jpg/png/webp, maks 3 MB.'];
     }
-    $ext = $tipe[$info[2]];
-    $nama = bin2hex(random_bytes(8)) . '.' . $ext;
-    $root = __DIR__ . '/../gambar/';
-    if (!move_uploaded_file($f['tmp_name'], $root . 'asli/' . $nama)) {
-        return [null, 'Gagal menyimpan foto (cek izin folder gambar/).'];
+    $r = cloud_kirim('upload', ['public_id' => 'carment/' . bin2hex(random_bytes(8))], $f['tmp_name']);
+    if (empty($r['public_id'])) {
+        return [null, 'Gagal mengunggah foto (cek konfigurasi Cloudinary / koneksi).'];
     }
-    $buat = ['jpg' => 'imagecreatefromjpeg', 'png' => 'imagecreatefrompng', 'webp' => 'imagecreatefromwebp'][$ext];
-    $tulis = ['jpg' => 'imagejpeg', 'png' => 'imagepng', 'webp' => 'imagewebp'][$ext];
-    if (function_exists($buat) && function_exists('imagescale') && ($im = @$buat($root . 'asli/' . $nama))) {
-        $t = imagescale($im, min(320, $info[0]));
-        $tulis($t, $root . 'thumb/' . $nama);
-    } else {
-        copy($root . 'asli/' . $nama, $root . 'thumb/' . $nama); // tanpa ekstensi GD: thumbnail = salinan asli
-    }
-    return [$nama, null];
+    return [$r['public_id'], null];
 }
 function hapus_foto($n)
 {
-    if (!preg_match('/^[a-f0-9]+\.(jpg|png|webp)$/', (string)$n)) {
-        return;
-    }
-    foreach (['asli', 'thumb'] as $d) {
-        @unlink(__DIR__ . '/../gambar/' . $d . '/' . $n);
+    if (preg_match('#^carment/[a-f0-9]+$#', (string)$n)) {
+        cloud_kirim('destroy', ['public_id' => $n]);
     }
 }
 
