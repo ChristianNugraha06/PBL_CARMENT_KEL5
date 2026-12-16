@@ -26,7 +26,32 @@ $mx = max(1, ...array_map(fn($x) => (float)$x['total'], $bln ?: [['total' => 1]]
 $q3 = $pdo->prepare('SELECT r.*, b.nama AS barang, u.nama AS pelanggan FROM reservasi r JOIN barang b ON b.id=r.barang_id JOIN users u ON u.id=r.user_id WHERE r.tgl_mulai BETWEEN ? AND ? ORDER BY r.id DESC');
 $q3->execute($rng);
 $trx = $q3->fetchAll();
+
+// >>> CTE: unit paling sering disewa (dipakai fitur laporan)
+$q4 = $pdo->prepare("WITH sewa_unit AS (
+        SELECT b.nama AS unit, COUNT(*) AS n, SUM(r.sewa) AS total
+        FROM reservasi r JOIN barang b ON b.id = r.barang_id
+        WHERE r.status IN ('Menunggu','Dikonfirmasi','Dipinjam','Selesai')
+          AND r.tgl_mulai BETWEEN ? AND ?
+        GROUP BY b.nama
+    )
+    SELECT * FROM sewa_unit ORDER BY n DESC, total DESC");
+$q4->execute($rng);
+$laris = $q4->fetchAll();
+
+// >>> GROUP BY + HAVING: pelanggan setia 3+ transaksi
+$q5 = $pdo->prepare("SELECT u.nama, u.email, COUNT(*) AS n, COALESCE(SUM(r.sewa + r.denda),0) AS total
+    FROM reservasi r JOIN users u ON u.id = r.user_id
+    WHERE r.status IN ('Menunggu','Dikonfirmasi','Dipinjam','Selesai')
+      AND r.tgl_mulai BETWEEN ? AND ?
+    GROUP BY u.nama, u.email
+    HAVING COUNT(*) >= 3
+    ORDER BY n DESC, total DESC");
+$q5->execute($rng);
+$setia = $q5->fetchAll();
+
 ?>
+
 <h1>Laporan manajerial</h1>
 
 <?php /* >>> form rentang tanggal + tombol ekspor */ ?>
@@ -57,6 +82,35 @@ $trx = $q3->fetchAll();
     </div>
     <p style="margin-top:1.5rem" class="mut">Tinggi batang proporsional terhadap bulan tertinggi.</p>
 </div>
+
+<?php /* >>> unit terlaris: CTE (WITH ... AS) */ ?>
+<div class="card" style="margin-bottom:2rem">
+    <h3>Unit terlaris</h3>
+    <div class="wrap">
+        <table class="tbl">
+            <tr><th>Unit</th><th>Jumlah sewa</th><th>Total sewa</th></tr>
+            <?php foreach ($laris as $x): ?>
+                <tr><td><?= e($x['unit']) ?></td><td><?= (int)$x['n'] ?></td><td><?= rp($x['total']) ?></td></tr>
+            <?php endforeach; ?>
+            <?php if (!$laris): ?><tr><td colspan="3">Belum ada data.</td></tr><?php endif; ?>
+        </table>
+    </div>
+</div>
+
+<?php /* >>> pelanggan setia: GROUP BY + HAVING */ ?>
+<div class="card" style="margin-bottom:2rem">
+    <h3>Pelanggan setia (3+ transaksi)</h3>
+    <div class="wrap">
+        <table class="tbl">
+            <tr><th>Pelanggan</th><th>Email</th><th>Transaksi</th><th>Total nilai</th></tr>
+            <?php foreach ($setia as $x): ?>
+                <tr><td><?= e($x['nama']) ?></td><td><?= e($x['email']) ?></td><td><?= (int)$x['n'] ?></td><td><?= rp($x['total']) ?></td></tr>
+            <?php endforeach; ?>
+            <?php if (!$setia): ?><tr><td colspan="4">Belum ada pelanggan dengan 3+ transaksi.</td></tr><?php endif; ?>
+        </table>
+    </div>
+</div>
+
 
 <?php /* kolom bukti pembayaran */ ?>
 <h2>Transaksi rental</h2>
